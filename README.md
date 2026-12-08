@@ -97,7 +97,7 @@ Before running the application, ensure that you have:
 Clone the project from GitHub:
 
 ```bash
-git clone https://github.com/your-username/AI-File-Analysis-Agent.git
+git clone https://github.com/Kevin-droid408/AI-File-Analysis-Agent.git
 ```
 
 Navigate into the project directory:
