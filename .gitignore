@@ -1,0 +1,45 @@
+
+# PYTHON VIRTUAL ENVIRONMENT
+.venv/
+.venv-1/
+venv/
+env/
+
+# PYTHON CACHE FILES
+__pycache__/
+*.py[cod]
+*$py.class
+
+# ENVIRONMENT VARIABLES AND SECRETS
+.env
+.env.*
+!.env.example
+
+# IDE AND EDITOR FILES
+.vscode/
+.idea/
+
+# OPERATING SYSTEM FILES
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# LOG FILES
+*.log
+
+# TEST AND COVERAGE FILES
+.pytest_cache/
+.coverage
+htmlcov/
+
+# BUILD AND DISTRIBUTION FILES
+build/
+dist/
+*.egg-info/
+
+# JUPYTER NOTEBOOK CHECKPOINTS
+.ipynb_checkpoints/
+
+# TEMPORARY FILES
+*.tmp
+*.temp
