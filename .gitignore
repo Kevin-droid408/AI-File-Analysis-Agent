@@ -43,3 +43,7 @@ dist/
 # TEMPORARY FILES
 *.tmp
 *.temp
+
+#sample files
+Limo.pdf
+research.pdf
