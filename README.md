@@ -29,10 +29,10 @@ The application currently supports document summarization and key information ex
 - File size validation.
 - Interactive command-line menu.
 - Error handling for unsupported and invalid files.
+- Interactive document questions.
 
 ### Planned Features
 
-- Interactive document questions.
 - Document comparison.
 - Graphical user interface (GUI).
 - Improved handling of large documents.

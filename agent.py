@@ -7,6 +7,7 @@ import pandas as pd
 from pypdf import PdfReader
 from docx import Document
 
+
 # CONFIGURATION
 
 MODEL = "llama3.2:3b"
@@ -41,7 +42,9 @@ def extract_pdf_text(file_path):
 
     return document_text
 
+
 # TXT EXTRACTION
+
 
 def extract_txt_text(file_path):
 
@@ -99,8 +102,8 @@ def extract_csv_text(file_path):
     return dataframe.to_string(index=False)
 
 
-
 # GENERAL DOCUMENT EXTRACTION
+
 
 def extract_document_text(file_path):
 
@@ -247,7 +250,181 @@ Present the information clearly.
     return response["message"]["content"]
 
 
+# INTERACTIVE DOCUMENT QUESTIONS
+
+
+def answer_document_question(
+    document_text,
+    question,
+    conversation_history
+):
+
+    # Instructions for the AI assistant
+    instructions = """
+You are an AI research assistant that answers questions
+about uploaded documents.
+
+Your responsibilities:
+
+1. Use the supplied document as your primary source.
+2. Answer questions using information from the document.
+3. Remember previous questions and answers in the conversation.
+4. Use previous conversation messages to understand follow-up questions.
+5. Explain complex information using simple language.
+6. Do not invent facts, statistics, names or findings.
+7. Clearly distinguish facts from inferences.
+8. If the document does not contain the requested information,
+   clearly state that.
+9. If a question is unrelated to the document, explain that
+   your role is to answer questions about the uploaded document.
+
+Always prioritize information in the document over assumptions
+or unsupported statements.
+"""
+
+    # Build the conversation messages
+    messages = [
+
+        {
+            "role": "system",
+            "content": instructions
+        }
+
+    ]
+
+    # Include previous conversation messages
+    messages.extend(conversation_history)
+
+    # Add the document and current question
+    messages.append(
+        {
+            "role": "user",
+
+            "content": f"""
+DOCUMENT CONTENT:
+
+{document_text}
+
+CURRENT QUESTION:
+
+{question}
+
+Answer the question using the document and relevant
+previous conversation context.
+"""
+        }
+    )
+
+    # Send the conversation to Ollama
+    response = ollama.chat(
+
+        model=MODEL,
+
+        messages=messages,
+
+        options={
+            "temperature": 0.2,
+            "num_ctx": 8192
+        }
+    )
+
+    # Retrieve the AI response
+    answer = response["message"]["content"]
+
+    # Store the current question in conversation history
+    conversation_history.append(
+        {
+            "role": "user",
+            "content": question
+        }
+    )
+
+    # Store the AI response in conversation history
+    conversation_history.append(
+        {
+            "role": "assistant",
+            "content": answer
+        }
+    )
+
+    return answer
+
+
+# INTERACTIVE QUESTION SESSION
+
+
+def interactive_question_session(document_text):
+
+    print("\n========== DOCUMENT QUESTION SESSION ==========")
+
+    print("You can now ask questions about your document.")
+
+    print("The AI will remember previous questions and answers.")
+
+    print("Type 'exit' to end the conversation.")
+
+    print("Type 'clear' to clear conversation history.")
+
+    print("================================================")
+
+    # Store previous questions and answers
+    conversation_history = []
+
+    while True:
+
+        question = input("\nYou: ").strip()
+
+        # Check whether the user wants to exit
+        if question.lower() == "exit":
+
+            print("\nEnding document question session.")
+
+            break
+
+        # Check whether the user entered an empty question
+        if not question:
+
+            print("\nPlease enter a question.")
+
+            continue
+
+        # Clear conversation history
+        if question.lower() == "clear":
+
+            conversation_history.clear()
+
+            print("\nConversation history cleared.")
+
+            continue
+
+        try:
+
+            print("\nAI is thinking...")
+            print("Please wait...\n")
+
+            answer = answer_document_question(
+                document_text,
+                question,
+                conversation_history
+            )
+
+            print("\nAgent:")
+            print(answer)
+
+        except Exception as error:
+
+            print("\nCould not answer the question.")
+
+            print(f"Error: {error}")
+
+            print(
+                "Check whether Ollama is running "
+                "and the model is installed."
+            )
+
+
 # FILE VALIDATION
+
 
 def validate_file(file_path):
 
@@ -288,10 +465,10 @@ def display_menu():
 
     print("1. Summarize document")
     print("2. Extract key information")
-    print("3. Exit")
+    print("3. Ask questions about document")
+    print("4. Exit")
 
     print("======================================")
-
 
 
 # PROCESS DOCUMENT ANALYSIS
@@ -325,6 +502,11 @@ def process_analysis(document_text, choice):
 
         print("\n===========================================")
 
+    elif choice == "3":
+
+        # Start interactive document question session
+        interactive_question_session(document_text)
+
 
 # MAIN PROGRAM
 
@@ -355,6 +537,7 @@ def main():
     except (FileNotFoundError, ValueError) as error:
 
         print(f"\nError: {error}")
+
         return
 
     # EXTRACT DOCUMENT TEXT
@@ -368,6 +551,7 @@ def main():
     except Exception as error:
 
         print(f"\nCould not read document: {error}")
+
         return
 
     # CHECK EXTRACTED CONTENT
@@ -375,7 +559,9 @@ def main():
     if not document_text.strip():
 
         print("\nNo readable text was found in this document.")
+
         print("The document may be empty or image-based.")
+
         return
 
     # DISPLAY DOCUMENT INFORMATION
@@ -396,7 +582,7 @@ def main():
 
         choice = input("\nChoose an option: ").strip()
 
-        if choice == "1" or choice == "2":
+        if choice in ["1", "2", "3"]:
 
             try:
 
@@ -411,7 +597,7 @@ def main():
                     "and the model is installed."
                 )
 
-        elif choice == "3":
+        elif choice == "4":
 
             print("\nThank you for using AI File Analysis Agent!")
 
@@ -419,7 +605,7 @@ def main():
 
         else:
 
-            print("\nInvalid option. Please choose 1, 2 or 3.")
+            print("\nInvalid option. Please choose 1, 2, 3 or 4.")
 
 
 # PROGRAM ENTRY POINT
