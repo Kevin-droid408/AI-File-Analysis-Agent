@@ -1,140 +1,72 @@
+
 from pathlib import Path
 import threading
+import tkinter as tk
 
 import customtkinter as ctk
 from tkinter import filedialog, messagebox
 
 import agent
+import ollama
 
 
 # CONFIGURATION
 
 APP_TITLE = "RoninAI"
-APP_SUBTITLE = "Local AI Document Intelligence"
+APP_SUBTITLE = "AI DOCUMENT INTELLIGENCE"
 
-WINDOW_WIDTH = 1250
-WINDOW_HEIGHT = 800
+WINDOW_WIDTH = 1448
+WINDOW_HEIGHT = 1000
 
-MIN_WIDTH = 1000
-MIN_HEIGHT = 680
+MIN_WIDTH = 1050
+MIN_HEIGHT = 700
 
 MODEL_NAME = "llama3.2:3b"
 
-# OBSIDIAN + PURPLE COLOR PALETTE
+# OBSIDIAN + NEON PURPLE COLOUR PALETTE
 
 COLORS = {
-    # Dark theme
-    "dark_bg": "#111019",
-    "dark_sidebar": "#171521",
-    "dark_card": "#1B1825",
-    "dark_card_hover": "#252033",
-    "dark_input": "#211D2B",
-    "dark_border": "#30283F",
-
-    # Light theme
-    "light_bg": "#F5F3FA",
-    "light_sidebar": "#FFFFFF",
-    "light_card": "#FFFFFF",
-    "light_card_hover": "#F0EBFA",
-    "light_input": "#F4F0FA",
-    "light_border": "#E5DDF0",
-
-    # Purple accents
-    "purple": "#7545D6",
-    "purple_hover": "#6235BD",
-    "purple_light": "#A78BFA",
-    "purple_dark": "#5731A5",
-
-    # Text
-    "dark_text": "#F5F3FA",
-    "dark_muted": "#A9A2B8",
-    "light_text": "#211B2D",
-    "light_muted": "#766D84",
-
-    # Status
-    "success": "#34C78A",
-    "warning": "#E6AE50",
-    "danger": "#E56B75",
+    "background": "#0B0814",
+    "sidebar": "#100C1B",
+    "card": "#171124",
+    "card_hover": "#211632",
+    "input": "#20172D",
+    "border": "#493071",
+    "purple": "#8735F5",
+    "purple_hover": "#A14BFF",
+    "purple_light": "#C084FC",
+    "purple_dark": "#5420A8",
+    "white": "#FFFFFF",
+    "text": "#F5F0FF",
+    "muted": "#B8AFCB",
+    "green": "#39E887",
+    "red": "#FF657A",
+    "yellow": "#F5C76A",
 }
 
-# CustomTkinter color pairs: (light mode, dark mode)
-
-BG_COLOR = (
-    COLORS["light_bg"],
-    COLORS["dark_bg"]
-)
-
-SIDEBAR_COLOR = (
-    COLORS["light_sidebar"],
-    COLORS["dark_sidebar"]
-)
-
-CARD_COLOR = (
-    COLORS["light_card"],
-    COLORS["dark_card"]
-)
-
-CARD_HOVER = (
-    COLORS["light_card_hover"],
-    COLORS["dark_card_hover"]
-)
-
-INPUT_COLOR = (
-    COLORS["light_input"],
-    COLORS["dark_input"]
-)
-
-BORDER_COLOR = (
-    COLORS["light_border"],
-    COLORS["dark_border"]
-)
-
-TEXT_COLOR = (
-    COLORS["light_text"],
-    COLORS["dark_text"]
-)
-
-MUTED_COLOR = (
-    COLORS["light_muted"],
-    COLORS["dark_muted"]
-)
-
-PURPLE_COLOR = COLORS["purple"]
-PURPLE_HOVER = COLORS["purple_hover"]
-
-
-# CUSTOMTKINTER CONFIGURATION
-
 ctk.set_appearance_mode("Dark")
-ctk.set_default_color_theme("blue")
+ctk.set_default_color_theme("dark-blue")
 
 
 # MAIN APPLICATION
 
 class RoninAI(ctk.CTk):
 
-    # INITIALIZATION
-
     def __init__(self):
 
         super().__init__()
 
+        # WINDOW CONFIGURATION
+
         self.title(APP_TITLE)
+        self.geometry(f"{WINDOW_WIDTH}x{WINDOW_HEIGHT}")
+        self.minsize(MIN_WIDTH, MIN_HEIGHT)
 
-        self.geometry(
-            f"{WINDOW_WIDTH}x{WINDOW_HEIGHT}"
-        )
+        self.configure(fg_color=COLORS["background"])
 
-        self.minsize(
-            MIN_WIDTH,
-            MIN_HEIGHT
-        )
+        self.protocol("WM_DELETE_WINDOW", self.close_application)
 
-        self.configure(
-            fg_color=BG_COLOR
-        )
-
-        # DOCUMENT DATA
+        # APPLICATION DATA
 
         self.document_path = None
         self.document_text = None
@@ -142,40 +74,58 @@ class RoninAI(ctk.CTk):
         self.document_a_path = None
         self.document_b_path = None
 
-        # CHAT DATA
-
         self.conversation_history = []
 
-        # APPLICATION STATE
-
         self.current_page = "Dashboard"
+
+        self.appearance_mode = "Dark"
 
         self.processing = False
         self.chat_processing = False
         self.comparison_processing = False
 
-        self.appearance_mode = "Dark"
-
-        # NAVIGATION
+        self.app_alive = True
 
         self.navigation_buttons = {}
 
+        self.ollama_connected = False
+
+        self.document_load_id = 0
+
+        # MAIN WINDOW LAYOUT
+
+        self.grid_columnconfigure(0, weight=0)
+        self.grid_columnconfigure(1, weight=1)
+        self.grid_rowconfigure(0, weight=1)
+
         # BUILD INTERFACE
-
-        self.grid_columnconfigure(
-            1,
-            weight=1
-        )
-
-        self.grid_rowconfigure(
-            0,
-            weight=1
-        )
 
         self.create_sidebar()
         self.create_main_area()
 
         self.show_dashboard()
+
+        # CHECK LOCAL AI CONNECTION
+
+        self.check_ollama_connection()
+
+    # APPLICATION SHUTDOWN
+
+    def close_application(self):
+
+        self.app_alive = False
+
+        self.destroy()
+
+    def safe_after(self, callback):
+
+        if not self.app_alive:
+            return
+
+        try:
+            self.after(0, callback)
+        except tk.TclError:
+            pass
 
     # SIDEBAR
 
@@ -183,10 +133,11 @@ class RoninAI(ctk.CTk):
 
         self.sidebar = ctk.CTkFrame(
             self,
-            width=250,
+            width=255,
             corner_radius=0,
-            fg_color=SIDEBAR_COLOR,
-            border_width=0
+            fg_color=COLORS["sidebar"],
+            border_width=1,
+            border_color=COLORS["border"]
         )
 
         self.sidebar.grid(
@@ -197,7 +148,7 @@ class RoninAI(ctk.CTk):
 
         self.sidebar.grid_propagate(False)
 
-        # BRANDING
+        # BRANDING SECTION
 
         branding = ctk.CTkFrame(
             self.sidebar,
@@ -206,95 +157,97 @@ class RoninAI(ctk.CTk):
 
         branding.pack(
             fill="x",
-            padx=22,
-            pady=(32, 38)
+            padx=15,
+            pady=(25, 25)
         )
 
-        logo_frame = ctk.CTkFrame(
-            branding,
-            width=43,
-            height=43,
-            corner_radius=12,
-            fg_color=PURPLE_COLOR
-        )
-
-        logo_frame.pack(
-            anchor="w",
-            pady=(0, 13)
-        )
-
-        logo_frame.pack_propagate(False)
-
-        ctk.CTkLabel(
-            logo_frame,
-            text="R",
-            font=("Arial", 25, "bold"),
-            text_color="#FFFFFF"
-        ).pack(expand=True)
+        # SAMURAI EMBLEM
 
         ctk.CTkLabel(
             branding,
-            text="RONINAI",
-            font=("Arial", 25, "bold"),
-            text_color=TEXT_COLOR
-        ).pack(anchor="w")
-
-        ctk.CTkLabel(
-            branding,
-            text="AI DOCUMENT INTELLIGENCE",
-            font=("Arial", 9, "bold"),
+            text="⚔",
+            font=("Segoe UI Symbol", 76),
             text_color=COLORS["purple_light"]
-        ).pack(
-            anchor="w",
-            pady=(4, 0)
+        ).pack(pady=(0, 5))
+
+        # APPLICATION NAME
+
+        brand_name = ctk.CTkFrame(
+            branding,
+            fg_color="transparent"
         )
+
+        brand_name.pack()
+
+        ctk.CTkLabel(
+            brand_name,
+            text="RONIN",
+            font=("Arial", 30, "bold"),
+            text_color=COLORS["white"]
+        ).pack(side="left")
+
+        ctk.CTkLabel(
+            brand_name,
+            text="AI",
+            font=("Arial", 30, "bold"),
+            text_color=COLORS["purple_light"]
+        ).pack(side="left")
+
+        ctk.CTkLabel(
+            branding,
+            text=APP_SUBTITLE,
+            font=("Arial", 10, "bold"),
+            text_color=COLORS["purple_light"]
+        ).pack(pady=(5, 0))
 
         ctk.CTkLabel(
             branding,
             text="Powered by Llama 3.2",
-            font=("Arial", 11),
-            text_color=MUTED_COLOR
-        ).pack(
-            anchor="w",
-            pady=(12, 0)
-        )
+            font=("Arial", 12),
+            text_color=COLORS["muted"]
+        ).pack(pady=(7, 0))
 
-        # NAVIGATION TITLE
+        # DIVIDER
+
+        self.create_divider(self.sidebar)
+
+        # NAVIGATION HEADING
 
         ctk.CTkLabel(
             self.sidebar,
             text="WORKSPACE",
-            font=("Arial", 10, "bold"),
-            text_color=MUTED_COLOR
+            font=("Arial", 11, "bold"),
+            text_color=COLORS["muted"]
         ).pack(
             anchor="w",
             padx=22,
-            pady=(0, 12)
+            pady=(20, 10)
         )
 
         # NAVIGATION ITEMS
 
         navigation = [
-            ("Dashboard", self.show_dashboard, "⌂"),
-            ("Summarize Document", self.show_summarize, "▤"),
-            ("Extract Information", self.show_extract, "✧"),
-            ("Ask AI", self.show_chat, "◈"),
-            ("Compare Documents", self.show_compare, "⇄"),
-            ("Settings", self.show_settings, "⚙")
+            ("Dashboard", "⌂", self.show_dashboard),
+            ("Summarize Document", "▤", self.show_summarize),
+            ("Extract Information", "✦", self.show_extract),
+            ("Ask AI", "☏", self.show_chat),
+            ("Compare Documents", "⇄", self.show_compare),
+            ("Settings", "⚙", self.show_settings)
         ]
 
-        for label, command, symbol in navigation:
+        for label, symbol, command in navigation:
 
             button = ctk.CTkButton(
                 self.sidebar,
-                text=f"   {symbol}     {label}",
-                height=46,
+                text=f"   {symbol}    {label}",
+                height=48,
                 corner_radius=10,
                 anchor="w",
-                font=("Arial", 12, "bold"),
+                font=("Arial", 13),
                 fg_color="transparent",
-                text_color=MUTED_COLOR,
-                hover_color=CARD_HOVER,
+                text_color=COLORS["text"],
+                hover_color=COLORS["card_hover"],
+                border_spacing=10,
                 command=command
             )
 
@@ -306,17 +259,17 @@ class RoninAI(ctk.CTk):
 
             self.navigation_buttons[label] = button
 
-        # SIDEBAR BOTTOM
+        # LOCAL AI ENGINE STATUS
 
-        bottom_frame = ctk.CTkFrame(
+        self.engine_card = ctk.CTkFrame(
             self.sidebar,
-            fg_color=CARD_COLOR,
+            fg_color=COLORS["card"],
             corner_radius=12,
             border_width=1,
-            border_color=BORDER_COLOR
+            border_color=COLORS["purple_dark"]
         )
 
-        bottom_frame.pack(
+        self.engine_card.pack(
             side="bottom",
             fill="x",
             padx=15,
@@ -324,35 +277,66 @@ class RoninAI(ctk.CTk):
         )
 
         ctk.CTkLabel(
-            bottom_frame,
+            self.engine_card,
             text="LOCAL AI ENGINE",
-            font=("Arial", 9, "bold"),
+            font=("Arial", 11, "bold"),
             text_color=COLORS["purple_light"]
         ).pack(
             anchor="w",
-            padx=14,
-            pady=(13, 5)
+            padx=15,
+            pady=(13, 7)
         )
 
-        ctk.CTkLabel(
-            bottom_frame,
-            text="●  Ollama Connected",
-            font=("Arial", 11, "bold"),
-            text_color=COLORS["success"]
-        ).pack(
+        self.engine_status_label = ctk.CTkLabel(
+            self.engine_card,
+            text="● Checking Ollama...",
+            font=("Arial", 12, "bold"),
+            text_color=COLORS["yellow"]
+        )
+
+        self.engine_status_label.pack(
             anchor="w",
-            padx=14
+            padx=15
         )
 
         ctk.CTkLabel(
-            bottom_frame,
+            self.engine_card,
             text=MODEL_NAME,
-            font=("Arial", 10),
-            text_color=MUTED_COLOR
+            font=("Arial", 11),
+            text_color=COLORS["muted"]
         ).pack(
             anchor="w",
-            padx=14,
-            pady=(4, 13)
+            padx=15,
+            pady=(3, 13)
+        )
+
+        # DECORATIVE FOOTER
+
+        ctk.CTkLabel(
+            self.sidebar,
+            text="✿       ⛩       ✿",
+            font=("Arial", 22),
+            text_color=COLORS["purple_dark"]
+        ).pack(
+            side="bottom",
+            pady=(0, 5)
+        )
+
+    # DIVIDER
+
+    def create_divider(self, parent):
+
+        divider = ctk.CTkFrame(
+            parent,
+            height=2,
+            fg_color=COLORS["border"],
+            corner_radius=0
+        )
+
+        divider.pack(
+            fill="x",
+            padx=18,
+            pady=5
         )
 
     # MAIN CONTENT AREA
@@ -362,26 +346,17 @@ class RoninAI(ctk.CTk):
         self.main_area = ctk.CTkFrame(
             self,
             corner_radius=0,
-            fg_color=BG_COLOR
+            fg_color=COLORS["background"]
         )
 
         self.main_area.grid(
             row=0,
             column=1,
-            sticky="nsew",
-            padx=0,
-            pady=0
+            sticky="nsew"
         )
 
-        self.main_area.grid_columnconfigure(
-            0,
-            weight=1
-        )
-
-        self.main_area.grid_rowconfigure(
-            0,
-            weight=1
-        )
+        self.main_area.grid_columnconfigure(0, weight=1)
+        self.main_area.grid_rowconfigure(0, weight=1)
 
     # PAGE MANAGEMENT
 
@@ -399,17 +374,17 @@ class RoninAI(ctk.CTk):
             if label == page:
 
                 button.configure(
-                    fg_color=PURPLE_COLOR,
-                    text_color="#FFFFFF",
-                    hover_color=PURPLE_HOVER
+                    fg_color=COLORS["purple_dark"],
+                    hover_color=COLORS["purple"],
+                    text_color=COLORS["white"]
                 )
 
             else:
 
                 button.configure(
                     fg_color="transparent",
-                    text_color=MUTED_COLOR,
-                    hover_color=CARD_HOVER
+                    hover_color=COLORS["card_hover"],
+                    text_color=COLORS["text"]
                 )
 
     def create_page_container(self):
@@ -424,8 +399,8 @@ class RoninAI(ctk.CTk):
             row=0,
             column=0,
             sticky="nsew",
-            padx=30,
-            pady=20
+            padx=25,
+            pady=15
         )
 
         self.page_container.grid_columnconfigure(
@@ -435,78 +410,181 @@ class RoninAI(ctk.CTk):
 
         return self.page_container
 
-    # PAGE HEADER
-
-    def create_page_header(self, title, description):
-
-        header = ctk.CTkFrame(
-            self.page_container,
-            fg_color="transparent"
-        )
-
-        header.pack(
-            fill="x",
-            pady=(8, 25)
-        )
-
-        ctk.CTkLabel(
-            header,
-            text=title,
-            font=("Arial", 28, "bold"),
-            text_color=TEXT_COLOR
-        ).pack(anchor="w")
-
-        ctk.CTkLabel(
-            header,
-            text=description,
-            font=("Arial", 13),
-            text_color=MUTED_COLOR
-        ).pack(
-            anchor="w",
-            pady=(7, 0)
-        )
-
-    # CARD COMPONENT
+    # SHARED UI COMPONENTS
 
     def create_card(self, parent=None):
 
         if parent is None:
             parent = self.page_container
 
-        card = ctk.CTkFrame(
+        return ctk.CTkFrame(
             parent,
+            fg_color=COLORS["card"],
             corner_radius=15,
-            fg_color=CARD_COLOR,
             border_width=1,
-            border_color=BORDER_COLOR
+            border_color=COLORS["border"]
         )
 
-        return card
+    def create_heading(self, parent, title, description):
 
-    # BUTTON COMPONENT
+        ctk.CTkLabel(
+            parent,
+            text=title,
+            font=("Arial", 27, "bold"),
+            text_color=COLORS["text"]
+        ).pack(
+            anchor="w",
+            pady=(10, 5)
+        )
+
+        ctk.CTkLabel(
+            parent,
+            text=description,
+            font=("Arial", 14),
+            text_color=COLORS["muted"]
+        ).pack(
+            anchor="w",
+            pady=(0, 18)
+        )
 
     def create_primary_button(
         self,
         parent,
         text,
         command,
-        width=190
+        width=200,
+        height=43
     ):
 
-        button = ctk.CTkButton(
+        return ctk.CTkButton(
             parent,
             text=text,
             width=width,
-            height=43,
-            corner_radius=9,
-            font=("Arial", 12, "bold"),
-            fg_color=PURPLE_COLOR,
-            hover_color=PURPLE_HOVER,
-            text_color="#FFFFFF",
+            height=height,
+            corner_radius=12,
+            fg_color=COLORS["purple"],
+            hover_color=COLORS["purple_hover"],
+            text_color=COLORS["white"],
+            font=("Arial", 13, "bold"),
             command=command
         )
 
-        return button
+    def create_textbox(self, parent, height=300):
+
+        return ctk.CTkTextbox(
+            parent,
+            height=height,
+            corner_radius=12,
+            border_width=1,
+            border_color=COLORS["border"],
+            fg_color=COLORS["input"],
+            text_color=COLORS["text"],
+            font=("Arial", 13),
+            wrap="word"
+        )
+
+    # THEME CONTROL
+
+    def create_theme_toggle(self, parent):
+
+        toggle_frame = ctk.CTkFrame(
+            parent,
+            fg_color=COLORS["card"],
+            corner_radius=20,
+            border_width=1,
+            border_color=COLORS["border"]
+        )
+
+        toggle_frame.pack(
+            side="right",
+            padx=5,
+            pady=5
+        )
+
+        self.theme_toggle = ctk.CTkSegmentedButton(
+            toggle_frame,
+            values=["☀ Light", "☾ Dark"],
+            selected_color=COLORS["purple"],
+            selected_hover_color=COLORS["purple_hover"],
+            unselected_color=COLORS["card"],
+            unselected_hover_color=COLORS["card_hover"],
+            text_color=COLORS["text"],
+            command=self.change_dashboard_theme
+        )
+
+        self.theme_toggle.pack(
+            padx=5,
+            pady=5
+        )
+
+        self.theme_toggle.set(
+            "☾ Dark" if self.appearance_mode == "Dark" else "☀ Light"
+        )
+
+    def change_dashboard_theme(self, value):
+
+        if value == "☀ Light":
+            self.change_appearance("Light")
+        else:
+            self.change_appearance("Dark")
+
+    def change_appearance(self, mode):
+
+        if mode not in ["Dark", "Light", "System"]:
+            return
+
+        self.appearance_mode = mode
+
+        ctk.set_appearance_mode(mode)
+
+        if self.current_page == "Dashboard":
+            self.show_dashboard()
+
+    # OLLAMA CONNECTION
+
+    def check_ollama_connection(self):
+
+        def worker():
+
+            try:
+
+                ollama.list()
+
+                connected = True
+
+            except Exception:
+
+                connected = False
+
+            self.safe_after(
+                lambda: self.update_ollama_status(connected)
+            )
+
+        threading.Thread(
+            target=worker,
+            daemon=True
+        ).start()
+
+    def update_ollama_status(self, connected):
+
+        self.ollama_connected = connected
+
+        if not hasattr(self, "engine_status_label"):
+            return
+
+        if connected:
+
+            self.engine_status_label.configure(
+                text="● Ollama Connected",
+                text_color=COLORS["green"]
+            )
+
+        else:
+
+            self.engine_status_label.configure(
+                text="● Ollama Offline",
+                text_color=COLORS["red"]
+            )
 
     # BACKGROUND TASK HANDLING
 
@@ -529,8 +607,7 @@ class RoninAI(ctk.CTk):
 
                 result = task()
 
-                self.after(
-                    0,
+                self.safe_after(
                     lambda: self.display_result(
                         result,
                         success_message
@@ -539,15 +616,13 @@ class RoninAI(ctk.CTk):
 
             except Exception as error:
 
-                self.after(
-                    0,
+                self.safe_after(
                     lambda error=error: self.show_error(error)
                 )
 
             finally:
 
-                self.after(
-                    0,
+                self.safe_after(
                     self.finish_processing
                 )
 
@@ -562,53 +637,69 @@ class RoninAI(ctk.CTk):
 
         if hasattr(self, "status_label"):
 
-            if self.document_text:
+            try:
 
-                self.status_label.configure(
-                    text=f"Active document: {self.document_path.name}"
-                )
+                if self.document_path:
 
-            else:
+                    text = f"Active document: {self.document_path.name}"
 
-                self.status_label.configure(
-                    text="No document loaded"
-                )
+                else:
+
+                    text = "No document loaded"
+
+                self.status_label.configure(text=text)
+
+            except tk.TclError:
+                pass
 
     # RESULT DISPLAY
 
     def display_result(self, result, heading):
 
+        if not self.app_alive:
+            return
+
         if not hasattr(self, "result_box"):
             return
 
-        self.result_heading.configure(
-            text=heading
-        )
+        try:
 
-        self.result_box.configure(
-            state="normal"
-        )
+            if not self.result_box.winfo_exists():
+                return
 
-        self.result_box.delete(
-            "1.0",
-            "end"
-        )
+            self.result_heading.configure(
+                text=heading
+            )
 
-        self.result_box.insert(
-            "1.0",
-            str(result)
-        )
+            self.result_box.configure(
+                state="normal"
+            )
 
-        self.result_box.configure(
-            state="disabled"
-        )
+            self.result_box.delete(
+                "1.0",
+                "end"
+            )
+
+            self.result_box.insert(
+                "1.0",
+                str(result)
+            )
+
+            self.result_box.configure(
+                state="disabled"
+            )
+
+        except tk.TclError:
+            pass
 
     def show_error(self, error):
 
-        messagebox.showerror(
-            "RoninAI Error",
-            str(error)
-        )
+        if self.app_alive:
+
+            messagebox.showerror(
+                "RoninAI Error",
+                str(error)
+            )
 
     # DOCUMENT SELECTION
 
@@ -616,7 +707,7 @@ class RoninAI(ctk.CTk):
 
         selected_file = filedialog.askopenfilename(
 
-            title="Select a document",
+            title="Choose a document",
 
             filetypes=[
                 (
@@ -633,15 +724,13 @@ class RoninAI(ctk.CTk):
         if not selected_file:
             return
 
-        file_path = Path(
-            selected_file
-        ).expanduser()
+        file_path = Path(selected_file).expanduser()
 
         try:
 
             agent.validate_file(file_path)
 
-        except (FileNotFoundError, ValueError) as error:
+        except Exception as error:
 
             messagebox.showerror(
                 "Invalid Document",
@@ -650,18 +739,24 @@ class RoninAI(ctk.CTk):
 
             return
 
+        self.document_load_id += 1
+
+        current_id = self.document_load_id
+
         if hasattr(self, "document_label"):
 
             self.document_label.configure(
-                text=f"Loading: {file_path.name}",
-                text_color=COLORS["warning"]
+                text=f"Loading: {file_path.name}"
             )
 
-        self.load_document(file_path)
+        self.load_document(
+            file_path,
+            current_id
+        )
 
     # LOAD DOCUMENT
 
-    def load_document(self, file_path):
+    def load_document(self, file_path, request_id):
 
         def worker():
 
@@ -677,19 +772,21 @@ class RoninAI(ctk.CTk):
                         "No readable text was found in this document."
                     )
 
-                self.after(
-                    0,
+                self.safe_after(
                     lambda: self.document_loaded(
                         file_path,
-                        document_text
+                        document_text,
+                        request_id
                     )
                 )
 
             except Exception as error:
 
-                self.after(
-                    0,
-                    lambda error=error: self.document_load_error(error)
+                self.safe_after(
+                    lambda error=error: self.document_load_error(
+                        error,
+                        request_id
+                    )
                 )
 
         threading.Thread(
@@ -699,31 +796,53 @@ class RoninAI(ctk.CTk):
 
     # DOCUMENT LOADED SUCCESSFULLY
 
-    def document_loaded(self, file_path, document_text):
+    def document_loaded(
+        self,
+        file_path,
+        document_text,
+        request_id
+    ):
+
+        if request_id != self.document_load_id:
+            return
 
         self.document_path = file_path
         self.document_text = document_text
 
-        # RESET CHAT HISTORY
-
         self.conversation_history.clear()
-
-        # UPDATE DASHBOARD LABEL
 
         if hasattr(self, "document_label"):
 
-            self.document_label.configure(
-                text=f"✓ Loaded: {file_path.name}",
-                text_color=COLORS["success"]
-            )
+            try:
 
-        # UPDATE ANALYSIS STATUS
+                self.document_label.configure(
+                    text=f"✓ Loaded: {file_path.name}"
+                )
+
+            except tk.TclError:
+                pass
 
         if hasattr(self, "status_label"):
 
-            self.status_label.configure(
-                text=f"Active document: {file_path.name}"
-            )
+            try:
+
+                self.status_label.configure(
+                    text=f"Active document: {file_path.name}"
+                )
+
+            except tk.TclError:
+                pass
+
+        if hasattr(self, "chat_document_label"):
+
+            try:
+
+                self.chat_document_label.configure(
+                    text=f"Active document: {file_path.name}"
+                )
+
+            except tk.TclError:
+                pass
 
         messagebox.showinfo(
             "Document Loaded",
@@ -733,14 +852,21 @@ class RoninAI(ctk.CTk):
             f"Characters extracted: {len(document_text)}"
         )
 
-    def document_load_error(self, error):
+    def document_load_error(self, error, request_id):
+
+        if request_id != self.document_load_id:
+            return
 
         if hasattr(self, "document_label"):
 
-            self.document_label.configure(
-                text="Document could not be loaded",
-                text_color=COLORS["danger"]
-            )
+            try:
+
+                self.document_label.configure(
+                    text="Document could not be loaded"
+                )
+
+            except tk.TclError:
+                pass
 
         self.show_error(error)
 
@@ -754,6 +880,22 @@ class RoninAI(ctk.CTk):
 
         self.create_page_container()
 
+        # TOP HEADER
+
+        header = ctk.CTkFrame(
+            self.page_container,
+            fg_color="transparent"
+        )
+
+        header.pack(
+            fill="x",
+            pady=(0, 12)
+        )
+
+        # JAPANESE SCENIC BANNER
+
+        self.create_scenic_banner()
+
         # WELCOME SECTION
 
         welcome = ctk.CTkFrame(
@@ -763,271 +905,548 @@ class RoninAI(ctk.CTk):
 
         welcome.pack(
             fill="x",
-            pady=(10, 25)
+            pady=(5, 20)
         )
 
-        ctk.CTkLabel(
+        welcome_title = ctk.CTkFrame(
             welcome,
-            text="Welcome to RoninAI.",
-            font=("Arial", 31, "bold"),
-            text_color=TEXT_COLOR
-        ).pack(anchor="w")
+            fg_color="transparent"
+        )
+
+        welcome_title.pack(anchor="w")
+
+        ctk.CTkLabel(
+            welcome_title,
+            text="Welcome to ",
+            font=("Arial", 34, "bold"),
+            text_color=COLORS["text"]
+        ).pack(side="left")
+
+        ctk.CTkLabel(
+            welcome_title,
+            text="RoninAI.",
+            font=("Arial", 34, "bold"),
+            text_color=COLORS["purple_light"]
+        ).pack(side="left")
 
         ctk.CTkLabel(
             welcome,
             text="Your intelligent workspace for document analysis.",
-            font=("Arial", 14),
-            text_color=MUTED_COLOR
-        ).pack(
-            anchor="w",
-            pady=(8, 0)
-        )
+            font=("Arial", 17),
+            text_color=COLORS["muted"]
+        ).pack(anchor="w", pady=(5, 0))
 
-        # UPLOAD CARD
+        # DOCUMENT WORKSPACE CARD
 
-        upload_card = self.create_card()
+        self.create_upload_workspace()
 
-        upload_card.pack(
-            fill="x",
-            pady=(0, 20)
-        )
+        # WORKSPACE HEADING
 
-        upload_content = ctk.CTkFrame(
-            upload_card,
+        workspace_heading = ctk.CTkFrame(
+            self.page_container,
             fg_color="transparent"
         )
 
-        upload_content.pack(
+        workspace_heading.pack(
             fill="x",
-            padx=24,
-            pady=24
+            pady=(20, 12)
         )
 
         ctk.CTkLabel(
-            upload_content,
-            text="DOCUMENT WORKSPACE",
-            font=("Arial", 10, "bold"),
-            text_color=COLORS["purple_light"]
-        ).pack(anchor="w")
-
-        ctk.CTkLabel(
-            upload_content,
-            text="Bring your documents to life.",
-            font=("Arial", 22, "bold"),
-            text_color=TEXT_COLOR
-        ).pack(
-            anchor="w",
-            pady=(8, 5)
-        )
-
-        ctk.CTkLabel(
-            upload_content,
-            text=(
-                "Upload a document and use local AI to summarize, "
-                "extract information, ask questions and compare files."
-            ),
-            font=("Arial", 12),
-            text_color=MUTED_COLOR,
-            wraplength=700,
-            justify="left"
-        ).pack(
-            anchor="w",
-            pady=(0, 18)
-        )
-
-        self.create_primary_button(
-            upload_content,
-            "＋   Choose Document",
-            self.select_document,
-            width=200
-        ).pack(anchor="w")
-
-        self.document_label = ctk.CTkLabel(
-            upload_content,
-            text=(
-                f"✓ Loaded: {self.document_path.name}"
-                if self.document_path
-                else "No document selected"
-            ),
-            font=("Arial", 11),
-            text_color=(
-                COLORS["success"]
-                if self.document_path
-                else MUTED_COLOR
-            )
-        )
-
-        self.document_label.pack(
-            anchor="w",
-            pady=(15, 0)
-        )
-
-        # WORKSPACE SECTION
-
-        ctk.CTkLabel(
-            self.page_container,
+            workspace_heading,
             text="Your Workspace",
-            font=("Arial", 21, "bold"),
-            text_color=TEXT_COLOR
+            font=("Arial", 26, "bold"),
+            text_color=COLORS["text"]
+        ).pack(anchor="w")
+
+        ctk.CTkFrame(
+            workspace_heading,
+            width=85,
+            height=3,
+            fg_color=COLORS["purple"],
+            corner_radius=5
         ).pack(
             anchor="w",
-            pady=(15, 13)
+            pady=(5, 0)
         )
 
-        features = [
-            (
-                "Document Summarization",
-                "Generate clear summaries from lengthy documents.",
-                "▤",
-                self.show_summarize
-            ),
-            (
-                "Key Information",
-                "Extract important facts and relevant details.",
-                "✧",
-                self.show_extract
-            ),
-            (
-                "Ask AI",
-                "Ask questions and explore your document.",
-                "◈",
-                self.show_chat
-            ),
-            (
-                "Compare Documents",
-                "Discover similarities and differences between files.",
-                "⇄",
-                self.show_compare
-            )
-        ]
+        # FEATURE CARDS
 
-        feature_grid = ctk.CTkFrame(
+        self.create_feature_cards()
+
+        # PRIVACY FOOTER
+
+        self.create_privacy_banner()
+
+    # SCENIC JAPANESE BANNER
+
+    def create_scenic_banner(self):
+
+        banner = ctk.CTkFrame(
             self.page_container,
-            fg_color="transparent"
+            height=125,
+            corner_radius=15,
+            fg_color="#160D2C",
+            border_width=1,
+            border_color=COLORS["border"]
         )
 
-        feature_grid.pack(
+        banner.pack(
+            fill="x",
+            pady=(0, 15)
+        )
+
+        banner.pack_propagate(False)
+
+        scene = tk.Canvas(
+            banner,
+            height=125,
+            background="#160D2C",
+            highlightthickness=0
+        )
+
+        scene.pack(
+            fill="both",
+            expand=True
+        )
+
+        def draw_scene(event=None):
+
+            scene.delete("all")
+
+            width = scene.winfo_width()
+            height = scene.winfo_height()
+
+            if width <= 1:
+                return
+
+            # NIGHT SKY
+
+            scene.create_rectangle(
+                0, 0, width, height,
+                fill="#160D2C",
+                outline=""
+            )
+
+            # MOON
+
+            scene.create_oval(
+                width - 420, 10,
+                width - 340, 90,
+                fill="#B78BFF",
+                outline="#DCC6FF",
+                width=2
+            )
+
+            # MOUNTAINS
+
+            scene.create_polygon(
+                0, 100,
+                width * 0.25, 48,
+                width * 0.42, 105,
+                width * 0.60, 55,
+                width * 0.77, 108,
+                width, 60,
+                width, height,
+                0, height,
+                fill="#251345",
+                outline=""
+            )
+
+            # DISTANT MOUNTAINS
+
+            scene.create_polygon(
+                0, 110,
+                width * 0.18, 75,
+                width * 0.35, 110,
+                width * 0.58, 68,
+                width * 0.80, 112,
+                width, 80,
+                width, height,
+                0, height,
+                fill="#100A21",
+                outline=""
+            )
+
+            # TORII GATE
+
+            gate_x = width - 180
+
+            scene.create_rectangle(
+                gate_x - 3, 40,
+                gate_x + 3, 115,
+                fill="#090611",
+                outline=""
+            )
+
+            scene.create_rectangle(
+                gate_x + 45, 40,
+                gate_x + 51, 115,
+                fill="#090611",
+                outline=""
+            )
+
+            scene.create_rectangle(
+                gate_x - 25, 36,
+                gate_x + 70, 45,
+                fill="#090611",
+                outline=""
+            )
+
+            scene.create_rectangle(
+                gate_x - 35, 26,
+                gate_x + 80, 34,
+                fill="#090611",
+                outline=""
+            )
+
+            # CHERRY BLOSSOM DETAILS
+
+            for x, y in [
+                (width - 80, 25),
+                (width - 55, 40),
+                (width - 100, 48),
+                (width - 25, 55),
+                (width - 125, 18),
+                (width - 60, 15)
+            ]:
+
+                scene.create_oval(
+                    x - 5, y - 5,
+                    x + 5, y + 5,
+                    fill="#C77BFF",
+                    outline=""
+                )
+
+            # STARS
+
+            for x, y in [
+                (width - 300, 25),
+                (width - 260, 65),
+                (width - 220, 18),
+                (width - 130, 85),
+                (width - 350, 95)
+            ]:
+
+                scene.create_oval(
+                    x, y,
+                    x + 3, y + 3,
+                    fill="#E8C8FF",
+                    outline=""
+                )
+
+        scene.bind(
+            "<Configure>",
+            draw_scene
+        )
+
+    # DOCUMENT UPLOAD WORKSPACE
+
+    def create_upload_workspace(self):
+
+        workspace = ctk.CTkFrame(
+            self.page_container,
+            fg_color=COLORS["card"],
+            corner_radius=17,
+            border_width=1,
+            border_color=COLORS["purple"]
+        )
+
+        workspace.pack(
             fill="x",
             pady=5
         )
 
-        feature_grid.grid_columnconfigure(
-            (0, 1),
-            weight=1
+        workspace.grid_columnconfigure(0, weight=3)
+        workspace.grid_columnconfigure(1, weight=2)
+
+        # LEFT SIDE
+
+        left = ctk.CTkFrame(
+            workspace,
+            fg_color="transparent"
         )
 
-        for index, (
-            title,
-            description,
-            symbol,
-            command
-        ) in enumerate(features):
+        left.grid(
+            row=0,
+            column=0,
+            sticky="nsew",
+            padx=25,
+            pady=23
+        )
 
-            row = index // 2
-            column = index % 2
+        ctk.CTkLabel(
+            left,
+            text="▰  DOCUMENT WORKSPACE",
+            font=("Arial", 12, "bold"),
+            text_color=COLORS["purple_light"]
+        ).pack(anchor="w")
 
-            card = self.create_card(feature_grid)
+        ctk.CTkLabel(
+            left,
+            text="Bring your documents to life.",
+            font=("Arial", 23, "bold"),
+            text_color=COLORS["text"]
+        ).pack(
+            anchor="w",
+            pady=(13, 7)
+        )
+
+        ctk.CTkLabel(
+            left,
+            text=(
+                "Upload a document and use local AI to summarize,\n"
+                "extract information, ask questions and compare files."
+            ),
+            font=("Arial", 13),
+            text_color=COLORS["muted"],
+            justify="left"
+        ).pack(
+            anchor="w",
+            pady=(0, 17)
+        )
+
+        self.create_primary_button(
+            left,
+            "☁  Choose Document",
+            self.select_document,
+            width=220,
+            height=46
+        ).pack(anchor="w")
+
+        self.document_label = ctk.CTkLabel(
+            left,
+            text=(
+                f"●  Loaded: {self.document_path.name}"
+                if self.document_path
+                else "●  No document selected"
+            ),
+            font=("Arial", 12),
+            text_color=COLORS["muted"]
+        )
+
+        self.document_label.pack(
+            anchor="w",
+            pady=(12, 0)
+        )
+
+        # RIGHT SIDE - DOCUMENT ILLUSTRATION
+
+        right = ctk.CTkFrame(
+            workspace,
+            fg_color="transparent"
+        )
+
+        right.grid(
+            row=0,
+            column=1,
+            sticky="nsew",
+            padx=15,
+            pady=15
+        )
+
+        ctk.CTkLabel(
+            right,
+            text="▤",
+            font=("Arial", 100, "bold"),
+            text_color=COLORS["purple_light"]
+        ).pack(expand=True)
+
+        ctk.CTkLabel(
+            right,
+            text="LOCAL DOCUMENT ANALYSIS",
+            font=("Arial", 10, "bold"),
+            text_color=COLORS["purple_light"]
+        ).pack(pady=(0, 12))
+
+    # WORKSPACE FEATURE CARDS
+
+    def create_feature_cards(self):
+
+        features = [
+            (
+                "▤",
+                "Document Summarization",
+                "Generate clear summaries\nfrom lengthy documents.",
+                self.show_summarize
+            ),
+            (
+                "✦",
+                "Key Information",
+                "Extract important facts\nand relevant details.",
+                self.show_extract
+            ),
+            (
+                "●",
+                "Ask AI",
+                "Ask questions and explore\nyour document.",
+                self.show_chat
+            ),
+            (
+                "⇄",
+                "Compare Documents",
+                "Discover similarities and\ndifferences between files.",
+                self.show_compare
+            )
+        ]
+
+        grid = ctk.CTkFrame(
+            self.page_container,
+            fg_color="transparent"
+        )
+
+        grid.pack(
+            fill="x",
+            pady=5
+        )
+
+        for column in range(4):
+            grid.grid_columnconfigure(
+                column,
+                weight=1,
+                uniform="feature"
+            )
+
+        for index, feature in enumerate(features):
+
+            icon, title, description, command = feature
+
+            card = self.create_card(grid)
 
             card.grid(
-                row=row,
-                column=column,
+                row=0,
+                column=index,
                 sticky="nsew",
-                padx=6,
-                pady=6
+                padx=5,
+                pady=5
             )
 
             ctk.CTkLabel(
                 card,
-                text=symbol,
-                font=("Arial", 25, "bold"),
+                text=icon,
+                font=("Arial", 43, "bold"),
                 text_color=COLORS["purple_light"]
             ).pack(
                 anchor="w",
-                padx=18,
-                pady=(18, 8)
+                padx=16,
+                pady=(14, 5)
             )
 
             ctk.CTkLabel(
                 card,
                 text=title,
-                font=("Arial", 15, "bold"),
-                text_color=TEXT_COLOR
+                font=("Arial", 13, "bold"),
+                text_color=COLORS["text"],
+                wraplength=190,
+                justify="left"
             ).pack(
                 anchor="w",
-                padx=18,
-                pady=(0, 6)
+                padx=16,
+                pady=(0, 7)
             )
 
             ctk.CTkLabel(
                 card,
                 text=description,
                 font=("Arial", 11),
-                text_color=MUTED_COLOR,
-                wraplength=300,
+                text_color=COLORS["muted"],
                 justify="left"
             ).pack(
                 anchor="w",
-                padx=18,
-                pady=(0, 15)
+                padx=16,
+                pady=(0, 13)
             )
 
             ctk.CTkButton(
                 card,
-                text="Open Feature   →",
-                height=35,
-                corner_radius=8,
+                text="Open Feature  →",
+                height=36,
+                corner_radius=20,
+                fg_color=COLORS["purple_dark"],
+                hover_color=COLORS["purple"],
                 font=("Arial", 11, "bold"),
-                fg_color=INPUT_COLOR,
-                text_color=TEXT_COLOR,
-                hover_color=CARD_HOVER,
                 command=command
             ).pack(
-                anchor="w",
-                padx=18,
-                pady=(0, 18)
+                fill="x",
+                padx=13,
+                pady=(0, 13)
             )
 
-        # PRIVACY INFORMATION
+    # PRIVACY BANNER
 
-        privacy_card = ctk.CTkFrame(
+    def create_privacy_banner(self):
+
+        banner = ctk.CTkFrame(
             self.page_container,
-            fg_color=(
-                "#F0EAFB",
-                "#211B30"
-            ),
-            corner_radius=12,
+            fg_color="#1A1030",
+            corner_radius=15,
             border_width=1,
-            border_color=BORDER_COLOR
+            border_color=COLORS["purple_dark"]
         )
 
-        privacy_card.pack(
+        banner.pack(
             fill="x",
-            pady=(18, 10)
+            pady=(17, 20)
         )
 
+        banner.grid_columnconfigure(1, weight=1)
+
         ctk.CTkLabel(
-            privacy_card,
-            text="◈   Your documents stay local.",
-            font=("Arial", 12, "bold"),
+            banner,
+            text="♙",
+            font=("Arial", 42),
             text_color=COLORS["purple_light"]
-        ).pack(
-            anchor="w",
-            padx=18,
-            pady=(14, 5)
+        ).grid(
+            row=0,
+            column=0,
+            padx=20,
+            pady=15
+        )
+
+        ctk.CTkFrame(
+            banner,
+            width=2,
+            height=55,
+            fg_color=COLORS["purple"]
+        ).grid(
+            row=0,
+            column=1,
+            sticky="w",
+            padx=(0, 17)
+        )
+
+        text_frame = ctk.CTkFrame(
+            banner,
+            fg_color="transparent"
+        )
+
+        text_frame.grid(
+            row=0,
+            column=2,
+            sticky="w",
+            pady=13
         )
 
         ctk.CTkLabel(
-            privacy_card,
+            text_frame,
+            text="Your documents stay local.",
+            font=("Arial", 16, "bold"),
+            text_color=COLORS["purple_light"]
+        ).pack(anchor="w")
+
+        ctk.CTkLabel(
+            text_frame,
             text=(
-                "RoninAI uses Ollama to process your documents "
-                "locally instead of relying on cloud AI APIs."
+                "RoninAI uses Ollama to process your documents locally "
+                "instead of relying on cloud AI APIs."
             ),
             font=("Arial", 11),
-            text_color=MUTED_COLOR
+            text_color=COLORS["muted"],
+            wraplength=650,
+            justify="left"
         ).pack(
             anchor="w",
-            padx=18,
-            pady=(0, 14)
+            pady=(4, 0)
         )
 
     # SHARED ANALYSIS PAGE
@@ -1045,12 +1464,13 @@ class RoninAI(ctk.CTk):
 
         self.create_page_container()
 
-        self.create_page_header(
+        self.create_heading(
+            self.page_container,
             title,
             description
         )
 
-        # DOCUMENT STATUS CARD
+        # DOCUMENT STATUS
 
         status_card = self.create_card()
 
@@ -1062,12 +1482,12 @@ class RoninAI(ctk.CTk):
         ctk.CTkLabel(
             status_card,
             text="CURRENT DOCUMENT",
-            font=("Arial", 10, "bold"),
+            font=("Arial", 11, "bold"),
             text_color=COLORS["purple_light"]
         ).pack(
             anchor="w",
             padx=18,
-            pady=(16, 6)
+            pady=(15, 5)
         )
 
         document_name = (
@@ -1079,14 +1499,14 @@ class RoninAI(ctk.CTk):
         self.status_label = ctk.CTkLabel(
             status_card,
             text=document_name,
-            font=("Arial", 12),
-            text_color=TEXT_COLOR
+            font=("Arial", 13),
+            text_color=COLORS["text"]
         )
 
         self.status_label.pack(
             anchor="w",
             padx=18,
-            pady=(0, 16)
+            pady=(0, 15)
         )
 
         # RESULT CARD
@@ -1099,40 +1519,22 @@ class RoninAI(ctk.CTk):
             pady=5
         )
 
-        ctk.CTkLabel(
-            result_card,
-            text="ANALYSIS OUTPUT",
-            font=("Arial", 10, "bold"),
-            text_color=COLORS["purple_light"]
-        ).pack(
-            anchor="w",
-            padx=18,
-            pady=(17, 5)
-        )
-
         self.result_heading = ctk.CTkLabel(
             result_card,
             text="Results",
             font=("Arial", 18, "bold"),
-            text_color=TEXT_COLOR
+            text_color=COLORS["purple_light"]
         )
 
         self.result_heading.pack(
             anchor="w",
             padx=18,
-            pady=(0, 12)
+            pady=(18, 10)
         )
 
-        self.result_box = ctk.CTkTextbox(
+        self.result_box = self.create_textbox(
             result_card,
-            wrap="word",
-            font=("Arial", 13),
-            height=320,
-            corner_radius=10,
-            fg_color=INPUT_COLOR,
-            text_color=TEXT_COLOR,
-            border_width=1,
-            border_color=BORDER_COLOR
+            height=350
         )
 
         self.result_box.pack(
@@ -1163,9 +1565,9 @@ class RoninAI(ctk.CTk):
 
         self.create_primary_button(
             self.page_container,
-            "✧   Generate Summary",
+            "✦  Generate Summary",
             self.generate_summary,
-            width=210
+            width=220
         ).pack(
             anchor="w",
             pady=15
@@ -1182,10 +1584,10 @@ class RoninAI(ctk.CTk):
 
             return
 
+        document_text = self.document_text
+
         self.run_background_task(
-            lambda: agent.summarize_document(
-                self.document_text
-            ),
+            lambda: agent.summarize_document(document_text),
             "Document Summary"
         )
 
@@ -1201,9 +1603,9 @@ class RoninAI(ctk.CTk):
 
         self.create_primary_button(
             self.page_container,
-            "✧   Extract Key Information",
+            "✦  Extract Key Information",
             self.generate_key_information,
-            width=235
+            width=250
         ).pack(
             anchor="w",
             pady=15
@@ -1220,10 +1622,10 @@ class RoninAI(ctk.CTk):
 
             return
 
+        document_text = self.document_text
+
         self.run_background_task(
-            lambda: agent.extract_key_information(
-                self.document_text
-            ),
+            lambda: agent.extract_key_information(document_text),
             "Extracted Information"
         )
 
@@ -1237,27 +1639,28 @@ class RoninAI(ctk.CTk):
 
         self.create_page_container()
 
-        self.create_page_header(
+        self.create_heading(
+            self.page_container,
             "Ask AI",
-            "Have a conversation with your document using local AI."
+            "Ask questions and discuss the contents of your document."
         )
 
-        # DOCUMENT STATUS
+        # ACTIVE DOCUMENT STATUS
 
         self.chat_document_label = ctk.CTkLabel(
             self.page_container,
             text=(
-                f"◈  Active document: {self.document_path.name}"
+                f"Active document: {self.document_path.name}"
                 if self.document_path
-                else "◈  No document loaded"
+                else "No document loaded"
             ),
-            text_color=COLORS["purple_light"],
-            font=("Arial", 12, "bold")
+            font=("Arial", 12),
+            text_color=COLORS["muted"]
         )
 
         self.chat_document_label.pack(
             anchor="w",
-            pady=(0, 12)
+            pady=(0, 10)
         )
 
         # CHAT CARD
@@ -1270,42 +1673,24 @@ class RoninAI(ctk.CTk):
             pady=5
         )
 
-        ctk.CTkLabel(
+        self.chat_box = self.create_textbox(
             chat_card,
-            text="RONINAI ASSISTANT",
-            font=("Arial", 10, "bold"),
-            text_color=COLORS["purple_light"]
-        ).pack(
-            anchor="w",
-            padx=17,
-            pady=(15, 8)
-        )
-
-        self.chat_box = ctk.CTkTextbox(
-            chat_card,
-            wrap="word",
-            font=("Arial", 13),
-            corner_radius=10,
-            fg_color=INPUT_COLOR,
-            text_color=TEXT_COLOR,
-            border_width=1,
-            border_color=BORDER_COLOR
+            height=430
         )
 
         self.chat_box.pack(
             fill="both",
             expand=True,
             padx=15,
-            pady=(0, 15)
+            pady=15
         )
 
         self.chat_box.insert(
             "1.0",
             "RONINAI ASSISTANT\n\n"
-            "Hello! Upload a document and ask me anything about it.\n\n"
-            "I can answer questions using the contents of your document.\n\n"
-            "Your conversation history is maintained while you work "
-            "with the current document."
+            "Welcome! Upload a document and ask me anything about it.\n\n"
+            "I can help explain concepts, identify information "
+            "and answer questions about your document."
         )
 
         self.chat_box.configure(
@@ -1326,12 +1711,11 @@ class RoninAI(ctk.CTk):
 
         self.chat_input = ctk.CTkEntry(
             input_frame,
-            height=48,
-            corner_radius=10,
-            border_width=1,
-            border_color=BORDER_COLOR,
-            fg_color=INPUT_COLOR,
-            text_color=TEXT_COLOR,
+            height=46,
+            corner_radius=12,
+            fg_color=COLORS["input"],
+            border_color=COLORS["border"],
+            text_color=COLORS["text"],
             placeholder_text="Ask something about your document..."
         )
 
@@ -1347,32 +1731,25 @@ class RoninAI(ctk.CTk):
             lambda event: self.send_question()
         )
 
-        self.send_button = ctk.CTkButton(
+        self.send_button = self.create_primary_button(
             input_frame,
-            text="Send   ↑",
-            width=105,
-            height=48,
-            corner_radius=10,
-            font=("Arial", 12, "bold"),
-            fg_color=PURPLE_COLOR,
-            hover_color=PURPLE_HOVER,
-            command=self.send_question
+            "Send  ➤",
+            self.send_question,
+            width=110,
+            height=46
         )
 
-        self.send_button.pack(
-            side="right"
-        )
+        self.send_button.pack(side="right")
 
         ctk.CTkButton(
             self.page_container,
             text="Clear Conversation",
             height=35,
-            corner_radius=8,
             fg_color="transparent",
             border_width=1,
-            border_color=BORDER_COLOR,
-            text_color=MUTED_COLOR,
-            hover_color=CARD_HOVER,
+            border_color=COLORS["border"],
+            text_color=COLORS["muted"],
+            hover_color=COLORS["card_hover"],
             command=self.clear_conversation
         ).pack(
             anchor="e",
@@ -1400,10 +1777,7 @@ class RoninAI(ctk.CTk):
         if not question:
             return
 
-        self.chat_input.delete(
-            0,
-            "end"
-        )
+        self.chat_input.delete(0, "end")
 
         self.chat_processing = True
 
@@ -1424,6 +1798,8 @@ class RoninAI(ctk.CTk):
 
         document_text = self.document_text
 
+        history = list(self.conversation_history)
+
         def worker():
 
             try:
@@ -1431,18 +1807,16 @@ class RoninAI(ctk.CTk):
                 answer = agent.answer_document_question(
                     document_text,
                     question,
-                    self.conversation_history
+                    history
                 )
 
-                self.after(
-                    0,
+                self.safe_after(
                     lambda: self.replace_thinking(answer)
                 )
 
             except Exception as error:
 
-                self.after(
-                    0,
+                self.safe_after(
                     lambda error=error: self.chat_error(error)
                 )
 
@@ -1451,9 +1825,12 @@ class RoninAI(ctk.CTk):
             daemon=True
         ).start()
 
-    # ADD CHAT MESSAGE
+    # CHAT MESSAGE DISPLAY
 
     def add_chat_message(self, sender, message):
+
+        if not self.chat_box.winfo_exists():
+            return
 
         self.chat_box.configure(
             state="normal"
@@ -1474,49 +1851,56 @@ class RoninAI(ctk.CTk):
 
     def replace_thinking(self, answer):
 
-        self.chat_box.configure(
-            state="normal"
-        )
-
-        content = self.chat_box.get(
-            "1.0",
-            "end"
-        )
-
-        marker = "RoninAI\nThinking..."
-
-        content = content.rsplit(
-            marker,
-            1
-        )[0]
-
-        self.chat_box.delete(
-            "1.0",
-            "end"
-        )
-
-        self.chat_box.insert(
-            "end",
-            content
-        )
-
-        self.chat_box.insert(
-            "end",
-            f"RoninAI\n{answer}\n\n"
-        )
-
-        self.chat_box.see("end")
-
-        self.chat_box.configure(
-            state="disabled"
-        )
-
         self.chat_processing = False
 
-        self.send_button.configure(
-            state="normal",
-            text="Send   ↑"
-        )
+        try:
+
+            if not self.chat_box.winfo_exists():
+                return
+
+            self.chat_box.configure(
+                state="normal"
+            )
+
+            content = self.chat_box.get(
+                "1.0",
+                "end"
+            )
+
+            marker = "RoninAI\nThinking..."
+
+            if marker in content:
+
+                content = content.rsplit(
+                    marker,
+                    1
+                )[0]
+
+            self.chat_box.delete(
+                "1.0",
+                "end"
+            )
+
+            self.chat_box.insert(
+                "end",
+                content
+            )
+
+            self.chat_box.insert(
+                "end",
+                f"RoninAI\n{answer}\n\n"
+            )
+
+            self.chat_box.see("end")
+
+            self.chat_box.configure(
+                state="disabled"
+            )
+
+        except tk.TclError:
+            pass
+
+        self.restore_chat_button()
 
     # CHAT ERROR
 
@@ -1524,16 +1908,36 @@ class RoninAI(ctk.CTk):
 
         self.chat_processing = False
 
-        self.send_button.configure(
-            state="normal",
-            text="Send   ↑"
-        )
+        self.restore_chat_button()
 
         self.show_error(error)
+
+    def restore_chat_button(self):
+
+        try:
+
+            if self.send_button.winfo_exists():
+
+                self.send_button.configure(
+                    state="normal",
+                    text="Send  ➤"
+                )
+
+        except (tk.TclError, AttributeError):
+            pass
 
     # CLEAR CONVERSATION
 
     def clear_conversation(self):
+
+        if self.chat_processing:
+
+            messagebox.showwarning(
+                "Please Wait",
+                "Wait for the current AI response before clearing the conversation."
+            )
+
+            return
 
         self.conversation_history.clear()
 
@@ -1566,41 +1970,71 @@ class RoninAI(ctk.CTk):
 
         self.create_page_container()
 
-        self.create_page_header(
+        self.create_heading(
+            self.page_container,
             "Compare Documents",
             "Analyze two documents and discover their similarities and differences."
         )
 
-        # DOCUMENT A
+        # DOCUMENT SELECTORS
+
+        selectors = ctk.CTkFrame(
+            self.page_container,
+            fg_color="transparent"
+        )
+
+        selectors.pack(
+            fill="x",
+            pady=5
+        )
+
+        selectors.grid_columnconfigure(0, weight=1)
+        selectors.grid_columnconfigure(1, weight=1)
 
         self.document_a_label = self.create_document_selector(
+            selectors,
             "Document A",
-            "Select the first document.",
-            "A"
+            "Choose the first document.",
+            "A",
+            0
         )
-
-        # DOCUMENT B
 
         self.document_b_label = self.create_document_selector(
+            selectors,
             "Document B",
-            "Select the second document.",
-            "B"
+            "Choose the second document.",
+            "B",
+            1
         )
 
-        # COMPARISON RESULT CARD
+        # COMPARISON BUTTON
+
+        self.compare_button = self.create_primary_button(
+            self.page_container,
+            "⇄  Compare Documents",
+            self.start_comparison,
+            width=230
+        )
+
+        self.compare_button.pack(
+            anchor="w",
+            pady=15
+        )
+
+        # RESULT CARD
 
         result_card = self.create_card()
 
         result_card.pack(
             fill="both",
             expand=True,
-            pady=(15, 10)
+            pady=5
         )
 
         ctk.CTkLabel(
             result_card,
             text="COMPARISON REPORT",
-            font=("Arial", 10, "bold"),
+            font=("Arial", 12, "bold"),
             text_color=COLORS["purple_light"]
         ).pack(
             anchor="w",
@@ -1608,16 +2042,9 @@ class RoninAI(ctk.CTk):
             pady=(15, 8)
         )
 
-        self.comparison_result = ctk.CTkTextbox(
+        self.comparison_result = self.create_textbox(
             result_card,
-            wrap="word",
-            height=260,
-            font=("Arial", 13),
-            corner_radius=10,
-            fg_color=INPUT_COLOR,
-            text_color=TEXT_COLOR,
-            border_width=1,
-            border_color=BORDER_COLOR
+            height=300
         )
 
         self.comparison_result.pack(
@@ -1636,63 +2063,54 @@ class RoninAI(ctk.CTk):
             state="disabled"
         )
 
-        self.compare_button = self.create_primary_button(
-            self.page_container,
-            "⇄   Compare Documents",
-            self.start_comparison,
-            width=220
-        )
-
-        self.compare_button.pack(
-            anchor="w",
-            pady=15
-        )
-
     # DOCUMENT SELECTOR
 
     def create_document_selector(
         self,
+        parent,
         title,
         description,
-        document
+        document,
+        column
     ):
 
-        card = self.create_card()
+        card = self.create_card(parent)
 
-        card.pack(
-            fill="x",
-            pady=7
+        card.grid(
+            row=0,
+            column=column,
+            sticky="nsew",
+            padx=6,
+            pady=5
         )
 
         ctk.CTkLabel(
             card,
             text=title,
-            font=("Arial", 16, "bold"),
-            text_color=TEXT_COLOR
+            font=("Arial", 18, "bold"),
+            text_color=COLORS["text"]
         ).pack(
             anchor="w",
             padx=17,
-            pady=(15, 5)
+            pady=(16, 5)
         )
 
         ctk.CTkLabel(
             card,
             text=description,
-            text_color=MUTED_COLOR,
-            font=("Arial", 11)
+            font=("Arial", 12),
+            text_color=COLORS["muted"]
         ).pack(
             anchor="w",
             padx=17,
             pady=(0, 10)
         )
 
-        if document == "A":
-
-            current_path = self.document_a_path
-
-        else:
-
-            current_path = self.document_b_path
+        current_path = (
+            self.document_a_path
+            if document == "A"
+            else self.document_b_path
+        )
 
         label = ctk.CTkLabel(
             card,
@@ -1701,12 +2119,8 @@ class RoninAI(ctk.CTk):
                 if current_path
                 else "No file selected"
             ),
-            text_color=(
-                COLORS["success"]
-                if current_path
-                else MUTED_COLOR
-            ),
-            font=("Arial", 11)
+            font=("Arial", 12),
+            text_color=COLORS["muted"]
         )
 
         label.pack(
@@ -1718,17 +2132,15 @@ class RoninAI(ctk.CTk):
         ctk.CTkButton(
             card,
             text=f"Choose Document {document}",
-            height=37,
-            width=180,
-            corner_radius=8,
-            fg_color=INPUT_COLOR,
-            text_color=TEXT_COLOR,
-            hover_color=CARD_HOVER,
+            height=38,
+            corner_radius=10,
+            fg_color=COLORS["purple_dark"],
+            hover_color=COLORS["purple"],
             command=lambda: self.select_comparison_document(document)
         ).pack(
             anchor="w",
             padx=17,
-            pady=(5, 15)
+            pady=(7, 16)
         )
 
         return label
@@ -1745,26 +2157,20 @@ class RoninAI(ctk.CTk):
                 (
                     "Supported Documents",
                     "*.pdf *.txt *.docx *.csv"
-                ),
-                ("PDF Files", "*.pdf"),
-                ("Text Files", "*.txt"),
-                ("Word Documents", "*.docx"),
-                ("CSV Files", "*.csv")
+                )
             ]
         )
 
         if not selected_file:
             return
 
-        file_path = Path(
-            selected_file
-        ).expanduser()
+        file_path = Path(selected_file).expanduser()
 
         try:
 
             agent.validate_file(file_path)
 
-        except (FileNotFoundError, ValueError) as error:
+        except Exception as error:
 
             messagebox.showerror(
                 "Invalid Document",
@@ -1778,8 +2184,7 @@ class RoninAI(ctk.CTk):
             self.document_a_path = file_path
 
             self.document_a_label.configure(
-                text=file_path.name,
-                text_color=COLORS["success"]
+                text=file_path.name
             )
 
         else:
@@ -1787,8 +2192,7 @@ class RoninAI(ctk.CTk):
             self.document_b_path = file_path
 
             self.document_b_label.configure(
-                text=file_path.name,
-                text_color=COLORS["success"]
+                text=file_path.name
             )
 
     # START DOCUMENT COMPARISON
@@ -1803,6 +2207,15 @@ class RoninAI(ctk.CTk):
             messagebox.showwarning(
                 "Missing Documents",
                 "Please select both documents before comparing."
+            )
+
+            return
+
+        if self.document_a_path == self.document_b_path:
+
+            messagebox.showwarning(
+                "Same Document",
+                "Please select two different documents."
             )
 
             return
@@ -1840,15 +2253,13 @@ class RoninAI(ctk.CTk):
                     document_b
                 )
 
-                self.after(
-                    0,
+                self.safe_after(
                     lambda: self.display_comparison(result)
                 )
 
             except Exception as error:
 
-                self.after(
-                    0,
+                self.safe_after(
                     lambda error=error: self.comparison_error(error)
                 )
 
@@ -1861,30 +2272,35 @@ class RoninAI(ctk.CTk):
 
     def display_comparison(self, result):
 
-        self.comparison_result.configure(
-            state="normal"
-        )
-
-        self.comparison_result.delete(
-            "1.0",
-            "end"
-        )
-
-        self.comparison_result.insert(
-            "1.0",
-            str(result)
-        )
-
-        self.comparison_result.configure(
-            state="disabled"
-        )
-
         self.comparison_processing = False
 
-        self.compare_button.configure(
-            state="normal",
-            text="⇄   Compare Documents"
-        )
+        try:
+
+            if not self.comparison_result.winfo_exists():
+                return
+
+            self.comparison_result.configure(
+                state="normal"
+            )
+
+            self.comparison_result.delete(
+                "1.0",
+                "end"
+            )
+
+            self.comparison_result.insert(
+                "1.0",
+                str(result)
+            )
+
+            self.comparison_result.configure(
+                state="disabled"
+            )
+
+        except tk.TclError:
+            pass
+
+        self.restore_comparison_button()
 
     # COMPARISON ERROR
 
@@ -1892,12 +2308,23 @@ class RoninAI(ctk.CTk):
 
         self.comparison_processing = False
 
-        self.compare_button.configure(
-            state="normal",
-            text="⇄   Compare Documents"
-        )
+        self.restore_comparison_button()
 
         self.show_error(error)
+
+    def restore_comparison_button(self):
+
+        try:
+
+            if self.compare_button.winfo_exists():
+
+                self.compare_button.configure(
+                    state="normal",
+                    text="⇄  Compare Documents"
+                )
+
+        except (tk.TclError, AttributeError):
+            pass
 
     # SETTINGS
 
@@ -1909,7 +2336,8 @@ class RoninAI(ctk.CTk):
 
         self.create_page_container()
 
-        self.create_page_header(
+        self.create_heading(
+            self.page_container,
             "Settings",
             "Customize your RoninAI experience."
         )
@@ -1926,8 +2354,8 @@ class RoninAI(ctk.CTk):
         ctk.CTkLabel(
             appearance_card,
             text="Appearance",
-            font=("Arial", 19, "bold"),
-            text_color=TEXT_COLOR
+            font=("Arial", 20, "bold"),
+            text_color=COLORS["text"]
         ).pack(
             anchor="w",
             padx=20,
@@ -1936,9 +2364,9 @@ class RoninAI(ctk.CTk):
 
         ctk.CTkLabel(
             appearance_card,
-            text="Choose how RoninAI looks on your device.",
-            text_color=MUTED_COLOR,
-            font=("Arial", 12)
+            text="Choose the appearance of the application.",
+            font=("Arial", 12),
+            text_color=COLORS["muted"]
         ).pack(
             anchor="w",
             padx=20,
@@ -1948,15 +2376,10 @@ class RoninAI(ctk.CTk):
         appearance_menu = ctk.CTkOptionMenu(
             appearance_card,
             values=["Dark", "Light", "System"],
-            command=self.change_appearance,
-            width=180,
-            height=38,
-            corner_radius=8,
-            fg_color=PURPLE_COLOR,
-            button_color=PURPLE_COLOR,
-            button_hover_color=PURPLE_HOVER,
-            dropdown_fg_color=CARD_COLOR,
-            dropdown_text_color=TEXT_COLOR
+            fg_color=COLORS["purple_dark"],
+            button_color=COLORS["purple"],
+            button_hover_color=COLORS["purple_hover"],
+            command=self.change_appearance
         )
 
         appearance_menu.set(
@@ -1968,72 +2391,6 @@ class RoninAI(ctk.CTk):
             padx=20,
             pady=(0, 20)
         )
-
-        # COLOR THEME INFORMATION
-
-        theme_card = self.create_card()
-
-        theme_card.pack(
-            fill="x",
-            pady=10
-        )
-
-        ctk.CTkLabel(
-            theme_card,
-            text="Color Theme",
-            font=("Arial", 18, "bold"),
-            text_color=TEXT_COLOR
-        ).pack(
-            anchor="w",
-            padx=20,
-            pady=(18, 10)
-        )
-
-        color_frame = ctk.CTkFrame(
-            theme_card,
-            fg_color="transparent"
-        )
-
-        color_frame.pack(
-            anchor="w",
-            padx=20,
-            pady=(0, 18)
-        )
-
-        color_samples = [
-            ("Obsidian", COLORS["dark_bg"]),
-            ("Purple", COLORS["purple"]),
-            ("Lavender", COLORS["purple_light"])
-        ]
-
-        for name, color in color_samples:
-
-            sample = ctk.CTkFrame(
-                color_frame,
-                fg_color="transparent"
-            )
-
-            sample.pack(
-                side="left",
-                padx=(0, 20)
-            )
-
-            ctk.CTkFrame(
-                sample,
-                width=32,
-                height=32,
-                corner_radius=8,
-                fg_color=color
-            ).pack()
-
-            ctk.CTkLabel(
-                sample,
-                text=name,
-                font=("Arial", 10),
-                text_color=MUTED_COLOR
-            ).pack(
-                pady=(5, 0)
-            )
 
         # AI MODEL SETTINGS
 
@@ -2047,8 +2404,8 @@ class RoninAI(ctk.CTk):
         ctk.CTkLabel(
             model_card,
             text="AI Model",
-            font=("Arial", 19, "bold"),
-            text_color=TEXT_COLOR
+            font=("Arial", 20, "bold"),
+            text_color=COLORS["text"]
         ).pack(
             anchor="w",
             padx=20,
@@ -2059,7 +2416,7 @@ class RoninAI(ctk.CTk):
             model_card,
             text=f"Model: {MODEL_NAME}",
             font=("Arial", 13),
-            text_color=TEXT_COLOR
+            text_color=COLORS["text"]
         ).pack(
             anchor="w",
             padx=20,
@@ -2070,25 +2427,79 @@ class RoninAI(ctk.CTk):
             model_card,
             text="AI engine: Ollama",
             font=("Arial", 13),
-            text_color=TEXT_COLOR
+            text_color=COLORS["text"]
         ).pack(
             anchor="w",
             padx=20,
             pady=5
         )
 
-        ctk.CTkLabel(
+        self.settings_connection_label = ctk.CTkLabel(
             model_card,
-            text="All document processing takes place locally.",
-            text_color=COLORS["success"],
-            font=("Arial", 12)
+            text=(
+                "Connection: Connected"
+                if self.ollama_connected
+                else "Connection: Offline"
+            ),
+            font=("Arial", 12),
+            text_color=(
+                COLORS["green"]
+                if self.ollama_connected
+                else COLORS["red"]
+            )
+        )
+
+        self.settings_connection_label.pack(
+            anchor="w",
+            padx=20,
+            pady=5
+        )
+
+        ctk.CTkButton(
+            model_card,
+            text="Check Ollama Connection",
+            height=38,
+            fg_color=COLORS["purple_dark"],
+            hover_color=COLORS["purple"],
+            command=self.check_ollama_connection
         ).pack(
             anchor="w",
             padx=20,
-            pady=(5, 20)
+            pady=(8, 20)
         )
 
-        # APPLICATION INFORMATION
+        # SUPPORTED FILE FORMATS
+
+        formats_card = self.create_card()
+
+        formats_card.pack(
+            fill="x",
+            pady=10
+        )
+
+        ctk.CTkLabel(
+            formats_card,
+            text="Supported Documents",
+            font=("Arial", 20, "bold"),
+            text_color=COLORS["text"]
+        ).pack(
+            anchor="w",
+            padx=20,
+            pady=(20, 10)
+        )
+
+        ctk.CTkLabel(
+            formats_card,
+            text="PDF     TXT     DOCX     CSV",
+            font=("Arial", 14, "bold"),
+            text_color=COLORS["purple_light"]
+        ).pack(
+            anchor="w",
+            padx=20,
+            pady=(0, 20)
+        )
+
+        # ABOUT
 
         about_card = self.create_card()
 
@@ -2100,8 +2511,8 @@ class RoninAI(ctk.CTk):
         ctk.CTkLabel(
             about_card,
             text="About RoninAI",
-            font=("Arial", 19, "bold"),
-            text_color=TEXT_COLOR
+            font=("Arial", 20, "bold"),
+            text_color=COLORS["text"]
         ).pack(
             anchor="w",
             padx=20,
@@ -2112,42 +2523,32 @@ class RoninAI(ctk.CTk):
             about_card,
             text=(
                 "RoninAI is a local AI-powered document analysis "
-                "application designed to help you understand, "
-                "explore and compare documents."
+                "application built with Python, CustomTkinter "
+                "and Ollama."
             ),
-            text_color=MUTED_COLOR,
             font=("Arial", 12),
+            text_color=COLORS["muted"],
             wraplength=650,
             justify="left"
         ).pack(
             anchor="w",
             padx=20,
-            pady=(0, 8)
+            pady=(0, 10)
         )
 
         ctk.CTkLabel(
             about_card,
-            text="Supported formats: PDF, TXT, DOCX and CSV",
-            text_color=MUTED_COLOR,
-            font=("Arial", 12)
+            text="Local AI. Powerful Analysis. Total Privacy.",
+            font=("Arial", 12, "bold"),
+            text_color=COLORS["purple_light"]
         ).pack(
             anchor="w",
             padx=20,
             pady=(0, 20)
         )
 
-    # CHANGE APPEARANCE
 
-
-    def change_appearance(self, mode):
-
-        self.appearance_mode = mode
-
-        ctk.set_appearance_mode(mode)
-
-    # APPLICATION ENTRY POINT
-
-# RUN APPLICATION
+# APPLICATION ENTRY POINT
 
 if __name__ == "__main__":
 
