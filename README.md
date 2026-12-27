@@ -30,10 +30,10 @@ The application currently supports document summarization and key information ex
 - Interactive command-line menu.
 - Error handling for unsupported and invalid files.
 - Interactive document questions.
+- Document comparison.
 
 ### Planned Features
 
-- Document comparison.
 - Graphical user interface (GUI).
 - Improved handling of large documents.
 - Export analysis results to files.

@@ -253,11 +253,7 @@ Present the information clearly.
 # INTERACTIVE DOCUMENT QUESTIONS
 
 
-def answer_document_question(
-    document_text,
-    question,
-    conversation_history
-):
+def answer_document_question(document_text, question, conversation_history):
 
     # Instructions for the AI assistant
     instructions = """
@@ -422,6 +418,154 @@ def interactive_question_session(document_text):
                 "and the model is installed."
             )
 
+# DOCUMENT COMPARISON
+
+def compare_documents(document_a, document_b):
+
+    # DEFINING INSTRUCTIONS
+    instructions = """
+You are an AI document comparison assistant.
+
+Your task is to compare two documents and identify
+their similarities, differences and important content changes.
+
+Your responsibilities:
+
+1. Identify information shared by both documents.
+2. Identify information that differs between the documents.
+3. Identify content present in Document A but absent from Document B.
+4. Identify content present in Document B but absent from Document A.
+5. Explain important additions, removals and changes in meaning.
+6. Identify differences in arguments, findings, conclusions
+   and recommendations where applicable.
+7. Explain the overall relationship between the documents.
+
+ACCURACY RULES:
+
+- Use only the information provided in the two documents.
+- Do not use external sources or outside knowledge.
+- Do not invent facts, statistics, names or information.
+- Do not assume that missing information is false.
+- Distinguish between missing information and contradictory information.
+- Do not describe wording changes as changes in meaning
+  unless the meaning actually differs.
+- If a comparison cannot be established, state that clearly.
+
+REPORT STRUCTURE:
+
+1. DOCUMENT OVERVIEW
+2. SIMILARITIES
+3. DIFFERENCES
+4. INFORMATION PRESENT IN DOCUMENT A ONLY
+5. INFORMATION PRESENT IN DOCUMENT B ONLY
+6. IMPORTANT CONTENT CHANGES
+7. OVERALL COMPARISON SUMMARY
+
+Use clear, simple and well-organized language.
+"""
+
+    # PREPARE THE DOCUMENTS
+    prompt = f"""
+Compare the following two documents.
+
+DOCUMENT A:
+{document_a}
+
+DOCUMENT B:
+{document_b}
+
+Follow the instructions and report structure provided.
+"""
+
+    # SEND BOTH DOCUMENTS TO OLLAMA
+    print("\nComparing documents using local AI...")
+    print("Please wait...\n")
+
+    response = ollama.chat(
+        model=MODEL,
+        messages=[
+            {
+                "role": "system",
+                "content": instructions
+            },
+            {
+                "role": "user",
+                "content": prompt
+            }
+        ],
+        options={
+            "temperature": 0.2,
+            "num_ctx": 8192
+        }
+    )
+
+    # EXTRACT THE COMPARISON RESULT
+    comparison_result = response["message"]["content"]
+
+    return comparison_result
+
+# PROCESS DOCUMENT COMPARISON
+
+def process_document_comparison():
+
+    # GET DOCUMENT PATHS
+    print("\n========== DOCUMENT COMPARISON ==========")
+
+    document_a_path = input("\nEnter the path to the first document: ").strip().strip('"')
+
+    document_b_path = input("Enter the path to the second document: ").strip().strip('"')
+
+    # VALIDATE DOCUMENT A
+    print("\nValidating documents...")
+
+    if not validate_file(document_a_path):
+        print("\nDocument A is invalid. Comparison cancelled.")
+        return
+
+    # VALIDATE DOCUMENT B
+    if not validate_file(document_b_path):
+        print("\nDocument B is invalid. Comparison cancelled.")
+        return
+
+    # EXTRACT DOCUMENT A
+    print("\nExtracting text from Document A...")
+
+    try:
+        document_a = extract_document_text(document_a_path)
+
+        if not document_a.strip():
+            print("Document A contains no extractable text.")
+            return
+
+    except Exception as e:
+        print(f"Error extracting Document A: {e}")
+        return
+
+    # EXTRACT DOCUMENT B
+    print("\nExtracting text from Document B...")
+
+    try:
+        document_b = extract_document_text(document_b_path)
+
+        if not document_b.strip():
+            print("Document B contains no extractable text.")
+            return
+
+    except Exception as e:
+        print(f"Error extracting Document B: {e}")
+        return
+
+    # COMPARE DOCUMENTS
+    try:
+        comparison_result = compare_documents(document_a, document_b)
+
+        # DISPLAY COMPARISON REPORT
+        print("\n========== DOCUMENT COMPARISON REPORT ==========")
+        print(comparison_result)
+        print("\n================================================")
+
+    except Exception as e:
+        print(f"\nAn error occurred during document comparison: {e}")
 
 # FILE VALIDATION
 
@@ -456,20 +600,17 @@ def validate_file(file_path):
         )
 
 
-# DISPLAY ANALYSIS MENU
-
+# DISPLAY MENU
 
 def display_menu():
 
-    print("\n========== ANALYSIS OPTIONS ==========")
-
+    print("\n========== AI FILE ANALYSIS AGENT ==========")
     print("1. Summarize document")
     print("2. Extract key information")
     print("3. Ask questions about document")
-    print("4. Exit")
-
-    print("======================================")
-
+    print("4. Compare documents")
+    print("5. Exit")
+    print("============================================")
 
 # PROCESS DOCUMENT ANALYSIS
 
@@ -506,9 +647,7 @@ def process_analysis(document_text, choice):
 
         # Start interactive document question session
         interactive_question_session(document_text)
-
-
-# MAIN PROGRAM
+        
 
 
 def main():
@@ -518,63 +657,11 @@ def main():
     print("       Powered by Llama 3.2")
     print("===================================\n")
 
-    # GET DOCUMENT PATH
+    # STORE THE CURRENT DOCUMENT
+    file_path = None
+    document_text = None
 
-    file_path = input(
-        "Enter the path to your document: "
-    ).strip()
-
-    file_path = Path(
-        file_path.strip('"')
-    ).expanduser()
-
-    # VALIDATE DOCUMENT
-
-    try:
-
-        validate_file(file_path)
-
-    except (FileNotFoundError, ValueError) as error:
-
-        print(f"\nError: {error}")
-
-        return
-
-    # EXTRACT DOCUMENT TEXT
-
-    print("\nExtracting document text...")
-
-    try:
-
-        document_text = extract_document_text(file_path)
-
-    except Exception as error:
-
-        print(f"\nCould not read document: {error}")
-
-        return
-
-    # CHECK EXTRACTED CONTENT
-
-    if not document_text.strip():
-
-        print("\nNo readable text was found in this document.")
-
-        print("The document may be empty or image-based.")
-
-        return
-
-    # DISPLAY DOCUMENT INFORMATION
-
-    print("\nDocument extracted successfully!")
-
-    print(f"File name: {file_path.name}")
-
-    print(f"File format: {file_path.suffix.upper()}")
-
-    print(f"Characters extracted: {len(document_text)}")
-
-    # ANALYSIS LOOP
+    # MAIN APPLICATION LOOP
 
     while True:
 
@@ -582,8 +669,64 @@ def main():
 
         choice = input("\nChoose an option: ").strip()
 
+        # SUMMARIZE, EXTRACT INFORMATION OR ASK QUESTIONS
         if choice in ["1", "2", "3"]:
 
+            # GET DOCUMENT PATH IF NOT ALREADY LOADED
+            if document_text is None:
+
+                file_path = input(
+                    "\nEnter the path to your document: "
+                ).strip()
+
+                file_path = Path(
+                    file_path.strip('"')
+                ).expanduser()
+
+                # VALIDATE DOCUMENT
+                try:
+
+                    validate_file(file_path)
+
+                except (FileNotFoundError, ValueError) as error:
+
+                    print(f"\nError: {error}")
+                    continue
+
+                # EXTRACT DOCUMENT TEXT
+                print("\nExtracting document text...")
+
+                try:
+
+                    document_text = extract_document_text(file_path)
+
+                except Exception as error:
+
+                    print(f"\nCould not read document: {error}")
+                    continue
+
+                # CHECK EXTRACTED CONTENT
+                if not document_text.strip():
+
+                    print("\nNo readable text was found in this document.")
+
+                    print("The document may be empty or image-based.")
+
+                    document_text = None
+                    file_path = None
+
+                    continue
+
+                # DISPLAY DOCUMENT INFORMATION
+                print("\nDocument extracted successfully!")
+
+                print(f"File name: {file_path.name}")
+
+                print(f"File format: {file_path.suffix.upper()}")
+
+                print(f"Characters extracted: {len(document_text)}")
+
+            # PROCESS DOCUMENT ANALYSIS
             try:
 
                 process_analysis(document_text, choice)
@@ -597,15 +740,33 @@ def main():
                     "and the model is installed."
                 )
 
+        # COMPARE TWO DOCUMENTS
         elif choice == "4":
+
+            try:
+
+                process_document_comparison()
+
+            except Exception as error:
+
+                print(f"\nDocument comparison failed: {error}")
+
+                print(
+                    "Check whether Ollama is running "
+                    "and the model is installed."
+                )
+
+        # EXIT APPLICATION
+        elif choice == "5":
 
             print("\nThank you for using AI File Analysis Agent!")
 
             break
 
+        # INVALID MENU OPTION
         else:
 
-            print("\nInvalid option. Please choose 1, 2, 3 or 4.")
+            print("\nInvalid option. Please choose 1, 2, 3, 4 or 5.")
 
 
 # PROGRAM ENTRY POINT
