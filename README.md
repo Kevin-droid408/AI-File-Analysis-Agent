@@ -31,10 +31,10 @@ The application currently supports document summarization and key information ex
 - Error handling for unsupported and invalid files.
 - Interactive document questions.
 - Document comparison.
+- Graphical user interface (GUI).
 
 ### Planned Features
 
-- Graphical user interface (GUI).
 - Improved handling of large documents.
 - Export analysis results to files.
 - OCR support for scanned PDF documents.
